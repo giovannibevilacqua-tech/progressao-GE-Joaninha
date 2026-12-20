@@ -174,7 +174,7 @@ window.V2_CONFIG = {
   LIMITE_ANEXO_MB: 3,
 
   // Mude este texto quando publicar uma versão nova: força o navegador a baixar de novo a página da Sênior.
-  VERSAO: "2026-11-19a"
+  VERSAO: "2026-12-20a"
 };
 
 /* ============================================================
@@ -4180,9 +4180,12 @@ window.ehDiretoriaSessao = function () { try { var o = JSON.parse(localStorage.g
     var corpo = $('v2cCardCorpo');
     cardAberto = { eid: eid, el: el, home: el.parentNode, margem: el.style.margin };
     el.style.margin = '0'; corpo.appendChild(el);
-    $('v2cCardFecha').onclick = fecharCard; o.addEventListener('mousedown', function (ev) { if (ev.target === o) fecharCard(); });
+    $('v2cCardFecha').onclick = function () { fecharCard(); desenhar(); }; o.addEventListener('mousedown', function (ev) { if (ev.target === o) { fecharCard(); desenhar(); } });
     // a seção redesenha a lista a cada marcação: troca o card antigo pelo novo, mantendo rolagem e partes abertas
     cardAberto.t = setInterval(function () {
+      // atividade removida pelo próprio card (🗑️ Remover): fecha o pop-up e atualiza a lista, senão parece que nada aconteceu
+      var vivo = true; try { vivo = root.calSecaoEventos().some(function (x) { return String(x.id) === String(eid); }); } catch (er) {}
+      if (!vivo) { fecharCard(); desenhar(); return; }
       var todos = document.querySelectorAll('[id="evcard-' + eid + '"]'), novo = null;
       for (var i = 0; i < todos.length; i++) if (!corpo.contains(todos[i])) novo = todos[i];
       if (!novo) return;
