@@ -174,7 +174,7 @@ window.V2_CONFIG = {
   LIMITE_ANEXO_MB: 3,
 
   // Mude este texto quando publicar uma versão nova: força o navegador a baixar de novo a página da Sênior.
-  VERSAO: "2026-12-20a"
+  VERSAO: "2026-12-20b"
 };
 
 /* ============================================================
@@ -2921,6 +2921,55 @@ function cicloCardView(s) {
 function getExtra(eid){ if (!CAL_EXTRAS[eid]) CAL_EXTRAS[eid] = {link:'', resposta:''}; return CAL_EXTRAS[eid]; }
 function salvarLinkEvento(eid, v){ getExtra(eid).link = v; saveState(); }
 function salvarRespostaEvento(eid, v){ getExtra(eid).resposta = v; saveState(); }
+function tamAnexoCiclo(b){ b = Number(b) || 0; return b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(1) + ' KB' : (b / 1048576).toFixed(2) + ' MB'; }
+async function anexoCicloEnviar(eid, file){
+  if (!file) return;
+  let att;
+  try { att = await V2.comEspera(V2.subirAnexo(file, SECAO + '/eventos/' + V2.nomeSeguro(String(eid)))); }
+  catch (err) { alert(err.message || 'Erro ao enviar o arquivo. Tente novamente.'); return; }
+  getExtra(eid).anexo = att; saveState(); anexoCicloUI(eid);
+}
+function anexoCicloRemover(eid){
+  const ex = getExtra(eid); if (ex.anexo) V2.removerAnexo(ex.anexo);
+  ex.anexo = null; saveState(); anexoCicloUI(eid);
+}
+function anexoCicloUI(eid){
+  const el = document.getElementById('anexoArea-' + eid); if (!el) return;
+  const ex = getExtra(eid);
+  if (ex.anexo) {
+    el.innerHTML = '<div class="anexo-arquivo-row"><div class="anexo-arquivo-info"><div class="anexo-arquivo-nome">📎 ' + esc(ex.anexo.name) + '</div><div class="anexo-arquivo-tam">' + tamAnexoCiclo(ex.anexo.size) + '</div></div>' +
+      '<button class="anexo-btn" style="background:var(--azul,#2A5C9A);color:#fff;" onclick="V2.baixarAnexo(getExtra(\'' + eid + '\').anexo)">👁</button>' +
+      '<button class="anexo-btn" style="background:#E74C3C;color:#fff;" onclick="anexoCicloRemover(\'' + eid + '\')">✕</button></div>';
+  } else {
+    el.innerHTML = '<label class="anexo-upload-label"><input type="file" onchange="anexoCicloEnviar(\'' + eid + '\',this.files[0])"><span style="font-size:14px;">📎</span><span style="font-size:10px;color:var(--muted);">Anexar arquivo (máx. 3MB)</span></label>';
+  }
+}
+function exportarPresencaCiclo(eid){
+  const ev = eventos[eid]; if (!ev) return;
+  const pt = String(ev.dataISO || '').split('-'), dataFmt = pt.length === 3 ? pt[2] + '/' + pt[1] + '/' + pt[0] : (ev.dataISO || '');
+  let txt = 'LISTA DE PRESENÇA\n================\n\n';
+  txt += 'Atividade: ' + (ev.nome || '') + '\nData: ' + dataFmt + '\n';
+  if (ev.local) txt += 'Local: ' + ev.local + '\n';
+  if (ev.responsavel) txt += 'Responsável(is): ' + ev.responsavel + '\n';
+  if (ev.txt) txt += 'Descrição: ' + ev.txt + '\n';
+  const ex = CAL_EXTRAS[eid];
+  if (ex) {
+    if (ex.link) txt += 'Link: ' + ex.link + '\n';
+    if (ex.anexo) txt += 'Anexo: ' + ex.anexo.name + '\n';
+    if (ex.resposta) txt += 'Avaliação da atividade: ' + ex.resposta + '\n';
+  }
+  const pres = [], aus = [];
+  actJ().forEach(({ yid, i }) => { const v = PRESENCA[eid] ? PRESENCA[eid][yid] : undefined; if (v === 1) pres.push(JNOMES[i]); else aus.push(JNOMES[i]); });
+  txt += '\nPRESENTES (' + pres.length + '/' + actJ().length + '):\n' + (pres.length ? pres.map(n => '  [x] ' + n + '\n').join('') : '  (nenhum registrado)\n');
+  txt += '\nAUSENTES (' + aus.length + '/' + actJ().length + '):\n' + (aus.length ? aus.map(n => '  [ ] ' + n + '\n').join('') : '  (nenhum)\n');
+  const itens = (Array.isArray(ev.itens) ? ev.itens : Object.values(ev.itens || {})).map(b => getBlock(b)).filter(Boolean);
+  if (itens.length) txt += '\nITENS DE PROGRESSÃO TRABALHADOS:\n' + itens.map(b => '  • ' + b.name + '\n').join('');
+  const url = URL.createObjectURL(new Blob([txt], { type: 'text/plain;charset=utf-8' }));
+  const a = document.createElement('a'); a.href = url;
+  a.download = 'presenca_' + (ev.dataISO || 'sem-data') + '_' + String(ev.nome || 'atividade').replace(/[^a-zA-Z0-9]+/g, '_') + '.txt';
+  document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
+  eventoMenuAbertoId = null; renderCal();
+}
 function toggleAddEvento(forcar){
   const body = $('addEventoBody'); const abrir = forcar === undefined ? body.style.display === 'none' : !!forcar;
   body.style.display = abrir ? 'flex' : 'none';
@@ -2967,6 +3016,7 @@ function cancelarEdicaoEvento(){ limparFormEvento(); toggleAddEvento(false); ren
 function removerEvento(id){
   const ev = eventos[id]; if (!ev) return;
   if (!confirm('Excluir a atividade "' + ev.nome + '"? A lista de presença dela também será apagada.')) return;
+  if (CAL_EXTRAS[id] && CAL_EXTRAS[id].anexo) { try { V2.removerAnexo(CAL_EXTRAS[id].anexo); } catch (e) {} }
   delete eventos[id]; delete PRESENCA[id]; delete CAL_EXTRAS[id]; eventoMenuAbertoId = null;
   saveState(); renderCal();
 }
@@ -3022,7 +3072,7 @@ function renderCal(){
           <div class="cal-meta"><span class="fmt-badge fmt-${FMT_CLASSE[fmt] || 'T'}" title="${esc(FMT_NOME[fmt] || '')}">${esc(fmt)}</span>${tags}</div>
           ${ev.txt ? `<div class="cal-text">${esc(ev.txt)}</div>` : ''}
         </div>
-        ${menu ? `<div class="evento-dropdown-sr" onclick="event.stopPropagation()"><button onclick="editarEvento('${eid}')">✏️ Editar</button><button class="remover" onclick="removerEvento('${eid}')">🗑️ Excluir</button></div>` : ''}
+        ${menu ? `<div class="evento-dropdown-sr" onclick="event.stopPropagation()"><button onclick="editarEvento('${eid}')">✏️ Editar</button><button onclick="exportarPresencaCiclo('${eid}')">📄 Exportar presença</button><button class="remover" onclick="removerEvento('${eid}')">🗑️ Excluir</button></div>` : ''}
       </div>`;
     card.appendChild(main);
     const det = document.createElement('details'); det.style.cssText = 'border-top:1px solid #F0EDE8;';
@@ -3030,17 +3080,18 @@ function renderCal(){
     card.appendChild(det);
     const ex = getExtra(eid), lk = linkSeguro(ex.link);
     const det2 = document.createElement('details'); det2.style.cssText = 'border-top:1px solid #F0EDE8;';
-    det2.innerHTML = `<summary style="cursor:pointer;padding:7px 11px;font-size:10px;font-weight:700;color:var(--muted);list-style:none;display:flex;align-items:center;gap:6px;user-select:none;"><span>📎 Link e relato</span><span style="font-size:9px;margin-left:auto;">▼</span></summary>
+    det2.innerHTML = `<summary style="cursor:pointer;padding:7px 11px;font-size:10px;font-weight:700;color:var(--muted);list-style:none;display:flex;align-items:center;gap:6px;user-select:none;"><span>📎 Anexo, link e avaliação</span><span style="font-size:9px;margin-left:auto;">▼</span></summary>
       <div style="padding:6px 11px 12px;display:flex;flex-direction:column;gap:8px;">
         <div><div style="font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);margin-bottom:4px;">Link (Google Drive, fotos, documento etc.)</div>
           <input type="url" class="extra-link-input" placeholder="https://drive.google.com/..." value="${esc(ex.link || '')}" onchange="salvarLinkEvento('${eid}',this.value)">
           ${lk ? `<a class="evento-link-sr" href="${esc(lk)}" target="_blank" rel="noopener" style="display:inline-block;margin-top:4px;">🔗 Abrir link</a>` : ''}</div>
+        <div><div style="font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);margin-bottom:4px;">Anexar arquivo (máx. 3MB)</div><div id="anexoArea-${eid}"></div></div>
         <div><div style="font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);margin-bottom:4px;">Como foi a atividade? Relato e observações</div>
           <textarea class="extra-resposta-input" rows="3" placeholder="Escreva aqui..." onchange="salvarRespostaEvento('${eid}',this.value)">${esc(ex.resposta || '')}</textarea></div>
       </div>`;
     card.appendChild(det2);
     list.appendChild(card);
-    fillPresencaGrid(eid);
+    fillPresencaGrid(eid); anexoCicloUI(eid);
   });
   renderPresencaSummary();
 }
@@ -4025,7 +4076,7 @@ window.ehDiretoriaSessao = function () { try { var o = JSON.parse(localStorage.g
   var filtroSec = '';
   var ORIG = { grupo: ['Grupo', '#1b6e3a'], local: ['Local', '#2e7d32'], distrito: ['Distrital', '#1565c0'], regiao: ['Regional', '#7b1fa2'], nacional: ['Nacional', '#e65100'], internacional: ['Internacional', '#c2185b'], secao: ['Calendário da seção', '#00796b'] };
   var MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
-  var cfg = null, eventos = {}, marcas = [], mes = null, equipe = {};
+  var cfg = null, eventos = {}, marcas = [], mes = null, equipe = {}; var pickAberto = false, pickAno = 0;
   function esc(x) { return String(x == null ? '' : x).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
   function $(id) { return document.getElementById(id); }
   function pad(n) { return (n < 10 ? '0' : '') + n; }
@@ -4121,7 +4172,11 @@ window.ehDiretoriaSessao = function () { try { var o = JSON.parse(localStorage.g
     var evs = visiveis(), y = mes.getFullYear(), m = mes.getMonth(), hojeIso = iso(new Date());
     var prim = new Date(y, m, 1), ult = new Date(y, m + 1, 0), ini = new Date(prim); ini.setDate(1 - prim.getDay());
     var marc = root.V2_PESSOAS && !cfg.publico ? root.V2_PESSOAS.eventosDoAno(marcas, y) : [];
-    var h = '<div class="v2c"><div class="v2c-top"><button class="v2c-bt" onclick="V2_CAL._m(-1)">‹</button><h3>' + MESES[m] + ' de ' + y + '</h3><button class="v2c-bt" onclick="V2_CAL._m(1)">›</button></div>';
+    var h = '<div class="v2c"><div class="v2c-top"><button class="v2c-bt" aria-label="Mês anterior" onclick="V2_CAL._m(-1)">‹</button><button class="v2c-bt' + (pickAberto ? ' p' : '') + '" style="flex:1;font-size:15px;font-weight:700;min-width:130px" aria-label="Escolher mês e ano" onclick="V2_CAL._pk()">' + MESES[m].charAt(0).toUpperCase() + MESES[m].slice(1) + ' de ' + y + ' ▾</button><button class="v2c-bt" aria-label="Próximo mês" onclick="V2_CAL._m(1)">›</button><button class="v2c-bt" onclick="V2_CAL._m(0)">Hoje</button></div>';
+    if (pickAberto) {
+      h += '<div style="border:1px solid #ddd;border-radius:10px;padding:10px;margin-bottom:10px"><div class="v2c-top" style="margin-bottom:8px"><button class="v2c-bt" aria-label="Ano anterior" onclick="V2_CAL._pa(-1)">‹</button><b style="flex:1;text-align:center">' + pickAno + '</b><button class="v2c-bt" aria-label="Próximo ano" onclick="V2_CAL._pa(1)">›</button></div><div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px">' +
+        MESES.map(function (nm, k) { return '<button class="v2c-bt' + (k === m && pickAno === y ? ' p' : '') + '" onclick="V2_CAL._pm(' + k + ')">' + nm.charAt(0).toUpperCase() + nm.slice(1, 3) + '</button>'; }).join('') + '</div></div>';
+    }
     h += '<div class="v2c-top">' + (!cfg.publico && ehDir() && !cfg.secao ? '<button class="v2c-bt p" onclick="V2_CAL._novo()">➕ Atividade do grupo</button>' : '') + (!cfg.publico && cfg.secao && secaoTemForm() ? '<button class="v2c-bt p" onclick="V2_CAL._novaSecao()">➕ Atividade da seção</button>' : '') + (!cfg.publico && cfg.podeImportar !== false ? '<button class="v2c-bt" onclick="V2_CAL._imp()">📥 Importar calendário</button>' : '') + '<button class="v2c-bt" onclick="V2_CAL._m(0)">Hoje</button></div>';
     if (!cfg.secao) {
       h += '<div class="v2c-top" style="flex-wrap:wrap;gap:6px">' + [['', 'Todas as seções']].concat(SECS.map(function (s2) { return [s2, NOMES[s2] || s2]; })).map(function (o) { return '<button class="v2c-bt' + (filtroSec === o[0] ? ' p' : '') + '" onclick="V2_CAL._fs(\'' + o[0] + '\')">' + esc(o[1]) + '</button>'; }).join('') + '</div>' + (root.calSecoesCarregando ? '<div style="font-size:12px;opacity:.7;margin:4px 0">⏳ Lendo o calendário de cada seção…</div>' : '');
@@ -4332,7 +4387,8 @@ window.ehDiretoriaSessao = function () { try { var o = JSON.parse(localStorage.g
     atualizar: async function () { if (!cfg) return; await carregar(); desenhar(); },
     // visão pública (pais, sem login): só leitura, sem datas de pessoas nem presença
     montarPublico: function (o) { o = o || {}; o.publico = true; return root.V2_CAL.montar(o); },
-    _m: function (d) { if (d === 0) { var h = new Date(); mes = new Date(h.getFullYear(), h.getMonth(), 1); } else mes = new Date(mes.getFullYear(), mes.getMonth() + d, 1); desenhar(); },
+    _pk: function () { pickAberto = !pickAberto; pickAno = mes.getFullYear(); desenhar(); }, _pa: function (d) { pickAno += d; desenhar(); }, _pm: function (k) { mes = new Date(pickAno, k, 1); pickAberto = false; desenhar(); },
+    _m: function (d) { pickAberto = false; if (d === 0) { var h = new Date(); mes = new Date(h.getFullYear(), h.getMonth(), 1); } else mes = new Date(mes.getFullYear(), mes.getMonth() + d, 1); desenhar(); },
     _ir: function (eid) {
       var el = eid ? document.getElementById('evcard-' + eid) : null;
       if (!el) return;
