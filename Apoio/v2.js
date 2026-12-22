@@ -174,7 +174,7 @@ window.V2_CONFIG = {
   LIMITE_ANEXO_MB: 3,
 
   // Mude este texto quando publicar uma versão nova: força o navegador a baixar de novo a página da Sênior.
-  VERSAO: "2026-12-20b"
+  VERSAO: "2026-12-22a"
 };
 
 /* ============================================================
@@ -4122,14 +4122,16 @@ window.ehDiretoriaSessao = function () { try { var o = JSON.parse(localStorage.g
       var tot = root.calSecoesAntigas || {};
       Object.keys(tot).forEach(function (sc) {
         if (filtroSec && sc !== filtroSec) return;
-        (tot[sc] || []).forEach(function (e, i) { if (e && e.ini && /^\d{4}-\d{2}-\d{2}/.test(e.ini)) out.push({ id: 'old' + sc + i, nome: e.nome || 'Atividade', ini: e.ini.slice(0, 10), fim: null, local: e.local || null, origem: 'secao', janela: false, _s: [sc], _old: true, _pres: e.pres || 0 }); });
+        (tot[sc] || []).forEach(function (e, i) { if (e && e.ini && /^\d{4}-\d{2}-\d{2}/.test(e.ini)) out.push({ id: 'old' + sc + i, nome: e.nome || 'Atividade', ini: e.ini.slice(0, 10), fim: e.fim && e.fim > e.ini ? e.fim : null, local: e.local || null, origem: 'secao', janela: false, _s: [sc], _old: true, _pres: e.pres || 0 }); });
       });
       return out;
     }
     if (typeof root.calSecaoEventos !== 'function') return [];
-    try { root.calSecaoEventos().forEach(function (e, i) { if (e && e.ini && /^\d{4}-\d{2}-\d{2}/.test(e.ini)) out.push({ id: 'old' + i, nome: e.nome || 'Atividade', ini: e.ini.slice(0, 10), fim: null, local: e.local || null, origem: 'secao', janela: false, _s: [cfg.secao], _old: true, _eid: e.id, _pres: e.pres || 0 }); }); } catch (x) {}
+    try { root.calSecaoEventos().forEach(function (e, i) { if (e && e.ini && /^\d{4}-\d{2}-\d{2}/.test(e.ini)) out.push({ id: 'old' + i, nome: e.nome || 'Atividade', ini: e.ini.slice(0, 10), fim: e.fim && e.fim > e.ini ? e.fim : null, local: e.local || null, origem: 'secao', janela: false, _s: [cfg.secao], _old: true, _eid: e.id, _pres: e.pres || 0 }); }); } catch (x) {}
     return out;
   }
+  // atividade que só tem o mês: não marca os dias, aparece numa lista própria do mês
+  function semData(e) { return !!e.janela && /sem data fechada|data a definir/.test(norm(e.nome)); }
   function noDia(e, d) { return e.ini <= d && (e.fim || e.ini) >= d; }
   function cor(e) { return (ORIG[e.origem] || ORIG.grupo)[1]; }
   function podeMexer(e) {
@@ -4185,14 +4187,15 @@ window.ehDiretoriaSessao = function () { try { var o = JSON.parse(localStorage.g
     for (var i = 0; i < 42; i++) {
       var d = new Date(ini); d.setDate(ini.getDate() + i); var di = iso(d);
       if (i >= 35 && d.getMonth() !== m) break;
-      var es = evs.filter(function (e) { return noDia(e, di); }), ms = marc.filter(function (x) { return x.data === di; });
+      var es = evs.filter(function (e) { return noDia(e, di) && !semData(e); }), ms = marc.filter(function (x) { return x.data === di; });
       h += '<div class="v2c-d' + (d.getMonth() !== m ? ' fora' : '') + (di === hojeIso ? ' hoje' : '') + (d.getDay() === 6 ? ' sab' : '') + '" onclick="V2_CAL._dia(\'' + di + '\')"><b>' + d.getDate() + '</b><div class="v2c-dots">'
         + es.slice(0, 5).map(function (e) { return '<span class="v2c-dot' + (e.janela ? ' j' : '') + '" style="background:' + cor(e) + '"></span>'; }).join('') + (es.length > 5 ? '+' : '')
         + ms.slice(0, 3).map(function (x) { return '<span class="v2c-em">' + (x.tipo === 'aniv' ? '🎂' : '⭐') + '</span>'; }).join('') + '</div></div>';
     }
     h += '</div><div class="v2c-leg">' + Object.keys(ORIG).map(function (k) { return '<span><i style="background:' + ORIG[k][1] + '"></i>' + ORIG[k][0] + '</span>'; }).join('') + '<span>▬ janela de execução</span>' + (cfg.publico ? '' : '<span>🎂 aniversário</span><span>⭐ estrela de promessa</span>') + '</div>';
     var p0 = iso(prim), p1 = iso(ult);
-    var jan = evs.filter(function (e) { return e.janela && e.ini <= p1 && (e.fim || e.ini) >= p0; });
+    var jan = evs.filter(function (e) { return e.janela && !semData(e) && e.ini <= p1 && (e.fim || e.ini) >= p0; });
+    var semDt = evs.filter(function (e) { return semData(e) && e.ini <= p1 && (e.fim || e.ini) >= p0; });
     if (jan.length) {
       h += '<div class="v2c-sec">Janelas de execução neste mês</div>';
       var dias = ult.getDate();
@@ -4203,21 +4206,23 @@ window.ehDiretoriaSessao = function () { try { var o = JSON.parse(localStorage.g
     }
     var doMes = evs.filter(function (e) { return !e.janela && e.ini <= p1 && (e.fim || e.ini) >= p0; }).sort(function (a, b) { return a.ini < b.ini ? -1 : 1; });
     h += '<div class="v2c-sec" id="v2cLista">Atividades do mês</div>' + (doMes.length ? doMes.map(item).join('') : '<div style="opacity:.7;font-size:13px">Nenhuma atividade do grupo neste mês.</div>');
+    if (semDt.length) h += '<div class="v2c-sec">Neste mês, sem data fechada</div>' + semDt.map(item).join('');
     var mm = marc.filter(function (x) { return x.data >= p0 && x.data <= p1; }).sort(function (a, b) { return a.data < b.data ? -1 : 1; });
     if (mm.length) h += '<div class="v2c-sec">Datas de pessoas</div>' + mm.map(function (x) { return '<div class="v2c-it" data-ini="' + x.data + '" data-fim="' + x.data + '" style="border-left-color:#f9a825"><div class="q">' + esc(x.titulo) + '<small>' + dBR(x.data) + '</small></div></div>'; }).join('');
     h += '</div>';
     box.innerHTML = h;
   }
+  function mesesDe(e) { var a = +e.ini.slice(5, 7) - 1, b = +(e.fim || e.ini).slice(5, 7) - 1; return MESES[a] + (b !== a ? ' a ' + MESES[b] : '') + ' de ' + e.ini.slice(0, 4); }
   function item(e) {
     var o = ORIG[e.origem] || ORIG.grupo;
-    return '<div class="v2c-it" data-ini="' + esc(e.ini) + '" data-fim="' + esc(e.fim || e.ini) + '" style="border-left-color:' + o[1] + ';cursor:pointer" title="Abrir a atividade" onclick="V2_CAL._abrir(\'' + String(e.id).replace(/'/g, '') + '\')"><div class="q"><b>' + esc(e.nome) + '</b><small>' + dBR(e.ini) + (e.fim && e.fim !== e.ini ? ' a ' + dBR(e.fim) : '') + (e.local ? ' · ' + esc(e.local) : '') + (e._pres ? ' · 👥 ' + e._pres + (e._pres === 1 ? ' presente' : ' presentes') : '') + '</small><small>' + o[0] + ' · ' + e._s.map(function (s) { return NOMES[s] || s; }).join(', ') + '</small></div></div>';
+    return '<div class="v2c-it" ' + (semData(e) ? '' : 'data-ini="' + esc(e.ini) + '" data-fim="' + esc(e.fim || e.ini) + '" ') + 'style="border-left-color:' + o[1] + ';cursor:pointer" title="Abrir a atividade" onclick="V2_CAL._abrir(\'' + String(e.id).replace(/'/g, '') + '\')"><div class="q"><b>' + esc(e.nome) + '</b><small>' + (semData(e) ? mesesDe(e) : dBR(e.ini) + (e.fim && e.fim !== e.ini ? ' a ' + dBR(e.fim) : '')) + (e.local ? ' · ' + esc(e.local) : '') + (e._pres ? ' · 👥 ' + e._pres + (e._pres === 1 ? ' presente' : ' presentes') : '') + '</small><small>' + o[0] + ' · ' + e._s.map(function (s) { return NOMES[s] || s; }).join(', ') + '</small></div></div>';
   }
   // abre a atividade em pop-up: se a seção tem o card completo (presença, relato, editar), ele é mostrado aqui dentro; senão, um resumo
   function abrirAtividade(id) {
     var e = visiveis().filter(function (x) { return String(x.id) === String(id); })[0]; if (!e) return;
     if (e._old && e._eid && document.getElementById('evcard-' + e._eid)) return abrirCard(e._eid, e);
     var o = ORIG[e.origem] || ORIG.grupo;
-    overlay('<div class="v2c-cab">' + esc(e.nome) + '</div><div class="v2c-corpo"><div style="font-size:14px;line-height:1.7">📅 ' + dBR(e.ini) + (e.fim && e.fim !== e.ini ? ' a ' + dBR(e.fim) : '') + (e.local ? '<br>📍 ' + esc(e.local) : '') + '<br><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + o[1] + ';margin-right:6px"></span>' + o[0] + '<br>👥 ' + e._s.map(function (s) { return NOMES[s] || s; }).join(', ') + (e.janela ? '<br>▬ Janela de execução' : '') + (e.por ? '<br><span style="opacity:.7">Cadastrada por ' + esc(e.por) + '</span>' : '') + '</div></div>'
+    overlay('<div class="v2c-cab">' + esc(e.nome) + '</div><div class="v2c-corpo"><div style="font-size:14px;line-height:1.7">📅 ' + (semData(e) ? mesesDe(e) : dBR(e.ini) + (e.fim && e.fim !== e.ini ? ' a ' + dBR(e.fim) : '')) + (e.local ? '<br>📍 ' + esc(e.local) : '') + '<br><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + o[1] + ';margin-right:6px"></span>' + o[0] + '<br>👥 ' + e._s.map(function (s) { return NOMES[s] || s; }).join(', ') + (e.janela ? '<br>▬ Janela de execução' : '') + (e.por ? '<br><span style="opacity:.7">Cadastrada por ' + esc(e.por) + '</span>' : '') + '</div></div>'
       + '<div class="v2c-pe">' + (podeMexer(e) ? '<button class="v2c-bt p" onclick="V2_CAL._ed(\'' + e.id + '\')">Editar</button>' : '') + '<button class="v2c-bt" onclick="V2_CAL._fechar()">Fechar</button></div>');
   }
   var cardAberto = null;
@@ -4351,17 +4356,107 @@ window.ehDiretoriaSessao = function () { try { var o = JSON.parse(localStorage.g
     });
     return res;
   }
-  var pend = [];
+  /* ---------- importar a programação da própria seção, com os itens de progressão ----------
+     Planilha com cabeçalho: Data, Até, Atividade, Itens, Quem, Período, Local, Descrição (só Data e Atividade são obrigatórias).
+     A página da seção oferece window.secaoImportador = { blocos(), existentes(), aplicar(linhas) }. */
+  var COLS = { data: ['data', 'inicio'], ate: ['ate', 'fim'], nome: ['atividade', 'nome'], itens: ['itens', 'item', 'item que completa', 'itens que completa'], quem: ['quem'], periodo: ['periodo', 'formato'], local: ['local'], desc: ['descricao', 'detalhes'] };
+  function txtLimpo(x) { return String(x == null ? '' : x).replace(/[<>]/g, '').trim(); }
+  async function tabelaPlanilha(arq) {
+    if (!root.XLSX) await carregarScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
+    var wb = root.XLSX.read(await arq.arrayBuffer(), { type: 'array', cellDates: true });
+    return wb.SheetNames.map(function (sn) {
+      return root.XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: true, defval: '' }).map(function (row) {
+        return row.map(function (c) { if (c instanceof Date) { var d = new Date(c.getTime() + 12 * 3600e3); return pad(d.getUTCDate()) + '/' + pad(d.getUTCMonth() + 1) + '/' + d.getUTCFullYear(); } return txtLimpo(c); });
+      });
+    });
+  }
+  function acharCabecalho(tab) {
+    for (var i = 0; i < Math.min(tab.length, 15); i++) {
+      var pos = {}; tab[i].forEach(function (c, k) { var n = norm(c).replace(/\s+/g, ' ').trim(); Object.keys(COLS).forEach(function (q) { if (pos[q] === undefined && COLS[q].indexOf(n) >= 0) pos[q] = k; }); });
+      if (pos.data !== undefined && pos.nome !== undefined && pos.itens !== undefined) return { linha: i, pos: pos };
+    }
+    return null;
+  }
+  function palavras(t) { return norm(t).replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(function (p) { return p && ['de', 'da', 'do', 'das', 'dos', 'e', 'a', 'o', 'ao', 'com', 'bloco'].indexOf(p) < 0; }); }
+  function acharBloco(nome, blocos) {
+    var ps = palavras(nome); if (!ps.length) return null;
+    var exato = blocos.filter(function (b) { return palavras(b.name).join(' ') === ps.join(' '); }); if (exato.length === 1) return exato[0];
+    var ach = blocos.filter(function (b) { var bs = palavras(b.name); return ps.every(function (p) { return bs.some(function (q) { return q === p || (p.length >= 5 && (q.indexOf(p) === 0 || p.indexOf(q) === 0)); }); }); });
+    return ach.length === 1 ? ach[0] : null;
+  }
+  // "Herança, variáveis 5 e 6 (fecha o bloco)" → ['heranca|v|v5', 'heranca|v|v6']. O que não der para entender volta em avisos.
+  function lerItens(texto, blocos) {
+    var out = { itens: [], avisos: [] };
+    String(texto || '').replace(/\([^)]*\)/g, ' ').split(/[\n;|]+/).forEach(function (parte) {
+      parte = parte.trim(); var n = norm(parte), m = /\b(fix|vari)/.exec(n); if (!m) return;
+      var b = acharBloco(parte.slice(0, m.index), blocos);
+      if (!b) { out.avisos.push('Bloco não reconhecido: “' + parte + '”'); return; }
+      var rx = /\b(fix[a-z]*|vari[a-z]*)\s*((?:\d+|\s|,|e\b)+)/g, r, achou = false;
+      while ((r = rx.exec(n))) {
+        var fixa = r[1].charAt(0) === 'f', lista = (fixa ? b.fixed : b.variable) || [];
+        (r[2].match(/\d+/g) || []).forEach(function (num) {
+          achou = true; var a = lista[+num - 1];
+          if (!a) { out.avisos.push(b.name + ' não tem ação ' + (fixa ? 'fixa ' : 'variável ') + num); return; }
+          var id = b.id + '|' + (fixa ? 'f' : 'v') + '|' + a.id; if (out.itens.indexOf(id) < 0) out.itens.push(id);
+        });
+      }
+      if (!achou) out.avisos.push('Faltou o número da ação: “' + parte + '”');
+    });
+    return out;
+  }
+  function rotuloItem(id, blocos) {
+    var p = id.split('|'), b = blocos.filter(function (x) { return x.id === p[0]; })[0]; if (!b) return id;
+    var l = (p[1] === 'f' ? b.fixed : b.variable) || [], k = l.map(function (a) { return a.id; }).indexOf(p[2]);
+    return b.name + ' · ' + (p[1] === 'f' ? 'fixa ' : 'variável ') + (k + 1) + (l[k] ? ': ' + l[k].name : '');
+  }
+  function lerProgramacao(tab, cab, anoPadrao, api) {
+    var blocos = api.blocos(), exist = api.existentes(), res = [], usados = {};
+    tab.slice(cab.linha + 1).forEach(function (row) {
+      function c(q) { return cab.pos[q] === undefined ? '' : String(row[cab.pos[q]] || '').trim(); }
+      var nome = c('nome'), dt = parseDatas(c('data'), anoPadrao); if (!nome && !c('data')) return;
+      var av = []; if (!dt) av.push('Data não reconhecida: “' + c('data') + '”');
+      var at = c('ate') ? parseDatas(c('ate'), anoPadrao) : null, it = lerItens(c('itens'), blocos);
+      var ini = dt ? dt.ini : '', fim = at ? at.ini : (dt && dt.fim) || '';
+      var mesma = exist.filter(function (e) { return ini && e.ini === ini && !usados[e.id]; });
+      var alvo = mesma.filter(function (e) { return norm(e.nome) === norm(nome); })[0] || mesma.filter(function (e) { return e.modelo; })[0] || null;
+      if (alvo) usados[alvo.id] = true;
+      res.push({ ok: !!(ini && nome), nome: nome.slice(0, 160), ini: ini, fim: fim > ini ? fim : '', itens: it.itens, avisos: av.concat(it.avisos), quem: c('quem'), periodo: c('periodo'), local: c('local'), desc: c('desc'), mesma: mesma, alvo: alvo ? alvo.id : '' });
+    });
+    return res;
+  }
+  function telaProgramacao(lista, api) {
+    var blocos = api.blocos(), comItem = lista.filter(function (e) { return e.itens.length; }).length, av = lista.filter(function (e) { return e.avisos.length; }).length;
+    $('v2cImpMsg').innerHTML = '<b>' + lista.length + ' atividades da seção</b>, ' + comItem + ' com itens de progressão' + (av ? ' · ⚠️ ' + av + ' para conferir' : '') + '. Ao marcar presença, os itens contam para todos os presentes. Confira antes de adicionar.';
+    $('v2cImpLista').innerHTML = lista.map(function (e, i) {
+      return '<div class="v2c-imp"><label class="v2c-ck"><input type="checkbox" data-i="' + i + '" data-c="ok"' + (e.ok ? ' checked' : '') + '> <input type="text" aria-label="Nome" data-i="' + i + '" data-c="nome" value="' + esc(e.nome) + '"></label>'
+        + '<div class="l"><input type="date" aria-label="Início" data-i="' + i + '" data-c="ini" value="' + e.ini + '"> até <input type="date" aria-label="Fim" data-i="' + i + '" data-c="fim" value="' + e.fim + '"></div>'
+        + (e.itens.length ? '<ul style="margin:6px 0 0;padding-left:18px">' + e.itens.map(function (x) { return '<li>' + esc(rotuloItem(x, blocos)) + '</li>'; }).join('') + '</ul>' : '<div style="margin-top:6px;opacity:.7">Sem item de progressão</div>')
+        + (e.quem || e.periodo ? '<div style="margin-top:4px">' + (e.quem ? '🎯 ' + esc(e.quem) : '') + (e.quem && e.periodo ? ' · ' : '') + (e.periodo ? '🕒 ' + esc(e.periodo) : '') + '</div>' : '')
+        + e.avisos.map(function (a) { return '<div style="margin-top:4px;color:#b3261e;font-weight:700">⚠️ ' + esc(a) + '</div>'; }).join('')
+        + (e.mesma.length ? '<label for="v2cAlvo' + i + '">Já existe atividade neste dia</label><select id="v2cAlvo' + i + '" data-i="' + i + '" data-c="alvo">' + e.mesma.map(function (m) { return '<option value="' + esc(m.id) + '"' + (e.alvo === m.id ? ' selected' : '') + '>Substituir: ' + esc(m.nome.slice(0, 70)) + '</option>'; }).join('') + '<option value=""' + (e.alvo ? '' : ' selected') + '>Manter e adicionar como nova</option></select>' : '') + '</div>';
+    }).join('');
+    $('v2cImpGo').style.display = '';
+  }
+  var pend = [], pendSec = null;
   function importar() {
+    var api = cfg.secao && root.secaoImportador; pendSec = null;
     var anoAtual = new Date().getFullYear();
     overlay('<h3 style="margin:0 0 6px">📥 Importar calendário</h3><div style="font-size:12px;opacity:.75">Excel, CSV ou PDF do distrito, da região ou nacional. O arquivo é lido aqui e não fica guardado: você confere a lista antes de entrar no sistema.</div>'
-      + '<label>Origem do calendário</label><select id="v2cImpO"><option value="local">Local</option><option value="distrito" selected>Distrital</option><option value="regiao">Regional</option><option value="nacional">Nacional</option><option value="internacional">Internacional</option></select>'
+      + '<label>Origem do calendário</label><select id="v2cImpO">' + (api ? '<option value="_secao">Programação da seção (com itens de progressão)</option>' : '') + '<option value="local">Local</option><option value="distrito" selected>Distrital</option><option value="regiao">Regional</option><option value="nacional">Nacional</option><option value="internacional">Internacional</option></select>'
       + '<label>Ano das datas sem ano</label><select id="v2cImpA">' + [anoAtual - 1, anoAtual, anoAtual + 1, anoAtual + 2].map(function (a) { return '<option' + (a === anoAtual ? ' selected' : '') + '>' + a + '</option>'; }).join('') + '</select>'
       + '<label>' + (ehDir() ? 'Seções a que se relacionam' : 'Seção') + '</label>' + checksSecoes([], 'v2cImpS')
       + '<label>Arquivo</label><input type="file" id="v2cImpF" accept=".xlsx,.xls,.csv,application/pdf,.pdf"><div id="v2cImpMsg" style="font-size:12px;margin-top:8px"></div><div id="v2cImpLista"></div><div style="display:flex;gap:8px;margin-top:12px"><button class="v2c-bt p" id="v2cImpGo" style="display:none">Adicionar ao calendário</button><button class="v2c-bt" onclick="V2_CAL._fechar()">Fechar</button></div>');
     $('v2cImpF').onchange = async function () {
       var f = this.files[0]; if (!f) return; var msg = $('v2cImpMsg'); msg.textContent = 'Lendo o arquivo…';
+      pend = []; pendSec = null; $('v2cImpLista').innerHTML = ''; $('v2cImpGo').style.display = 'none';
       try {
+        var soSecao = $('v2cImpO').value === '_secao';
+        if (api && /\.xlsx?$/i.test(f.name)) {
+          var tabs = await tabelaPlanilha(f), itensCab = null, tb = null;
+          tabs.some(function (t) { var k = acharCabecalho(t); if (k) { itensCab = k; tb = t; } return !!k; });
+          if (itensCab) { $('v2cImpO').value = '_secao'; pendSec = lerProgramacao(tb, itensCab, +$('v2cImpA').value, api); if (!pendSec.length) { pendSec = null; msg.textContent = 'A planilha está sem atividades.'; return; } telaProgramacao(pendSec, api); return; }
+        }
+        if (soSecao) { msg.textContent = 'Para a programação da seção, use um Excel com as colunas Data, Atividade e Itens.'; return; }
         var linhas = /\.pdf$/i.test(f.name) || f.type === 'application/pdf' ? await linhasPdf(f) : await linhasPlanilha(f);
         pend = extrair(linhas, +$('v2cImpA').value);
         if (!pend.length) { msg.textContent = 'Não encontrei atividades com data neste arquivo. Se for PDF escaneado (imagem), peça a planilha ou cadastre à mão.'; $('v2cImpLista').innerHTML = ''; $('v2cImpGo').style.display = 'none'; return; }
@@ -4370,7 +4465,20 @@ window.ehDiretoriaSessao = function () { try { var o = JSON.parse(localStorage.g
         $('v2cImpGo').style.display = '';
       } catch (er) { msg.textContent = er.message || 'Não consegui ler o arquivo.'; }
     };
+    // trocar a origem depois de ler o arquivo mudaria o destino dos dados: pede o arquivo de novo
+    $('v2cImpO').onchange = function () { if (pendSec || (this.value === '_secao' && pend.length)) { pend = []; pendSec = null; $('v2cImpF').value = ''; $('v2cImpLista').innerHTML = ''; $('v2cImpGo').style.display = 'none'; $('v2cImpMsg').textContent = 'Escolha o arquivo de novo para esta origem.'; } };
     $('v2cImpGo').onclick = async function () {
+      if (pendSec) {
+        document.querySelectorAll('#v2cImpLista [data-i]').forEach(function (el) { var e = pendSec[+el.dataset.i], c = el.dataset.c; e[c] = el.type === 'checkbox' ? el.checked : txtLimpo(el.value); });
+        var vai = pendSec.filter(function (e) { return e.ok && e.nome && e.ini; }), bt = this;
+        if (!vai.length) { $('v2cImpMsg').textContent = 'Nada selecionado.'; return; }
+        var alvos = vai.map(function (e) { return e.alvo; }).filter(Boolean);
+        if (alvos.some(function (a, k) { return alvos.indexOf(a) !== k; })) { $('v2cImpMsg').textContent = 'Duas linhas estão substituindo a mesma atividade. Deixe uma delas como nova.'; return; }
+        bt.disabled = true; $('v2cImpMsg').textContent = 'Salvando…';
+        try { var fim = await api.aplicar(vai); if (fim === false) { bt.disabled = false; $('v2cImpMsg').textContent = 'Importação cancelada. Nada mudou.'; return; } pendSec = null; fechar(); mes = new Date(+vai[0].ini.slice(0, 4), +vai[0].ini.slice(5, 7) - 1, 1); desenhar(); }
+        catch (er) { bt.disabled = false; $('v2cImpMsg').textContent = er.message || 'Não consegui salvar.'; }
+        return;
+      }
       var secs = lerChecks('v2cImpS'); if (!secs.length) { $('v2cImpMsg').textContent = 'Escolha ao menos uma seção.'; return; }
       document.querySelectorAll('#v2cImpLista [data-i]').forEach(function (el) { var e = pend[+el.dataset.i], c = el.dataset.c; e[c] = el.type === 'checkbox' ? el.checked : el.value; });
       var lote = {}, sess = sessao(), orig = $('v2cImpO').value, n = 0;
@@ -4412,7 +4520,7 @@ window.ehDiretoriaSessao = function () { try { var o = JSON.parse(localStorage.g
     _abrir: abrirAtividade, _fecharCard: fecharCard,
     _novaSecao: novaSecao,
     abrirNaSecao: function (secao, container) { try { if (new URLSearchParams(location.search).get('view') === '1') return; } catch (e) {} if (cfg && cfg.container === container && cfg.secao === secao && $(container) && $(container).firstChild) return root.V2_CAL.atualizar(); return root.V2_CAL.montar({ container: container, secao: secao }); },
-    _parse: parseDatas, _extrair: extrair
+    _parse: parseDatas, _extrair: extrair, _itens: lerItens, rotuloItem: rotuloItem
   };
 })(typeof window !== 'undefined' ? window : globalThis);
 

@@ -318,7 +318,7 @@ body{padding-bottom:50px;}
 mark.hl{background:#FFF176;color:inherit;border-radius:2px;padding:0 1px;}
 
 </style>
-<script src="Apoio/v2.js?v=20261220b"></script>
+<script src="Apoio/v2.js?v=20261222a"></script>
 </head>
 <body>
 
@@ -445,6 +445,10 @@ mark.hl{background:#FFF176;color:inherit;border-radius:2px;padding:0 1px;}
           <input type="date" id="eventoDataSr" class="f-input">
         </div>
         <div>
+          <label class="f-label">Até (só se durar mais de um dia)</label>
+          <input type="date" id="eventoDataFimSr" class="f-input">
+        </div>
+        <div>
           <label class="f-label">Nome da atividade</label>
           <input type="text" id="eventoNomeSr" class="f-input" placeholder="Ex: Reunião de patrulha">
         </div>
@@ -473,6 +477,10 @@ mark.hl{background:#FFF176;color:inherit;border-radius:2px;padding:0 1px;}
             <span class="chev" id="chevItensPickerSr">▾</span>
           </button>
           <div class="itens-picker-scroll-sr" id="eventoItensPickerSr" style="display:none;"></div>
+        </div>
+        <div>
+          <label class="f-label">Quem precisa dos itens (só a chefia vê)</label>
+          <input type="text" id="eventoQuemSr" class="f-input" placeholder="Ex: todos">
         </div>
         <div>
           <label class="f-label">Responsável</label>
@@ -711,7 +719,7 @@ async function renovarSessaoV2() {
   if (renovado) { firebaseAuthToken = renovado.idToken; firebaseRefreshToken = renovado.refreshToken; salvarSessao(); }
 }
 function montarDadosSr() {
-  return { S, JOVENS, JNOMES, JCORES, PRESENCA, YOUTH_DATA, EP_DATA, CAL_EXTRAS, CAL_2S26, CAL_1S27, JUSTIFICATIVAS_SR, METAS_SR, CICLO_BLOCOS_SR, PATRULHAS_SR, PATRULHA_DE_SR, PONTUACAO_SR, SEMESTRES_SR, semAbertoSr };
+  return { S, JOVENS, JNOMES, JCORES, PRESENCA, YOUTH_DATA, EP_DATA, CAL_EXTRAS, CAL_2S26, CAL_1S27, JUSTIFICATIVAS_SR, METAS_SR, CICLO_BLOCOS_SR, PATRULHAS_SR, PATRULHA_DE_SR, PONTUACAO_SR, SEMESTRES_SR, semAbertoSr, CAL_QUEM_SR };
 }
 // A visualização pública lê só o calendário e os semestres; dados de jovens exigem login.
 const CAMPOS_PUBLICOS_SR = ['CAL_EXTRAS', 'CAL_2S26', 'CAL_1S27', 'CICLO_BLOCOS_SR', 'SEMESTRES_SR', 'semAbertoSr'];
@@ -771,6 +779,7 @@ function aplicarDadosSr(dados, primeira){
     if (dados.YOUTH_DATA) YOUTH_DATA = dados.YOUTH_DATA;
     if (dados.EP_DATA) EP_DATA = dados.EP_DATA;
     if (dados.CAL_EXTRAS) CAL_EXTRAS = dados.CAL_EXTRAS;
+    CAL_QUEM_SR = dados.CAL_QUEM_SR || {};
     if (dados.CAL_2S26) { CAL_2S26.length = 0; dados.CAL_2S26.forEach(x => CAL_2S26.push(x)); }
     if (dados.CAL_1S27) { CAL_1S27.length = 0; dados.CAL_1S27.forEach(x => CAL_1S27.push(x)); }
     if (dados.JUSTIFICATIVAS_SR) JUSTIFICATIVAS_SR = dados.JUSTIFICATIVAS_SR;
@@ -1134,6 +1143,7 @@ function renderEixo(eixoId){
 // ╚═══════════════════════════════════════════════════╝
 let PRESENCA = {};
 let CAL_EXTRAS = {};
+let CAL_QUEM_SR = {}; // quem precisa dos itens de cada atividade. Fica fora do calendário porque ele é público e aqui há nomes de jovens
 let JUSTIFICATIVAS_SR = {};
 let PATRULHAS_SR = [];
 let PONTUACAO_SR = { crit: [], lanc: [] };
@@ -1431,7 +1441,7 @@ function renderEventoItensPickerSr() {
 
 function limparFormularioEventoSr() {
   V2_POPUP.fechar();
-  ['eventoDataSr', 'eventoNomeSr', 'eventoLocalSr', 'eventoDescricaoSr', 'eventoResponsavelOutroInputSr'].forEach(fid => { document.getElementById(fid).value = ''; });
+  ['eventoDataSr', 'eventoDataFimSr', 'eventoQuemSr', 'eventoNomeSr', 'eventoLocalSr', 'eventoDescricaoSr', 'eventoResponsavelOutroInputSr'].forEach(fid => { document.getElementById(fid).value = ''; });
   document.getElementById('eventoFmtSr').value = 'T';
   document.getElementById('eventoExternaSr').checked = false;
   document.getElementById('eventoSemestreSr').value = '2s26';
@@ -1449,6 +1459,14 @@ function limparFormularioEventoSr() {
   document.getElementById('btnCancelarEdicaoEventoSr').style.display = 'none';
 }
 
+// "13" + "FEV", ou "13–14" + "FEV", ou "27–01" + "FEV/MAR"
+function rotuloDataSr(ini, fim) {
+  const a = ini.split('-'), b = (fim || '').split('-'), m = MESES_ABREV_SR[a[1] - 1] || '';
+  if (!fim || fim <= ini) return { dia: a[2], mes: m };
+  return { dia: a[2] + '–' + b[2], mes: a[1] === b[1] ? m : m + '/' + MESES_ABREV_SR[b[1] - 1] };
+}
+function guardarQuemSr(id, quem) { if (quem) CAL_QUEM_SR[id] = quem; else delete CAL_QUEM_SR[id]; }
+
 function adicionarEventoSr() {
   const semestre = document.getElementById('eventoSemestreSr').value;
   const dataISO = document.getElementById('eventoDataSr').value;
@@ -1462,15 +1480,17 @@ function adicionarEventoSr() {
   const responsaveis = responsaveisSelecionadosSr.map(n => (n === 'Outro' && outroNome) ? outroNome : n);
   if (!dataISO || !nome) { alert('Preencha pelo menos a data e o nome da atividade.'); return; }
 
-  const partes = dataISO.split('-');
-  const dia = partes[2];
-  const mes = MESES_ABREV_SR[parseInt(partes[1], 10) - 1] || '';
+  const fimForm = document.getElementById('eventoDataFimSr').value;
+  if (fimForm && fimForm < dataISO) { alert('A data final é antes da data de início.'); return; }
+  const dataFim = fimForm > dataISO ? fimForm : '';
+  const quem = document.getElementById('eventoQuemSr').value.trim();
+  const { dia, mes } = rotuloDataSr(dataISO, dataFim);
 
   if (eventoEditandoIdSr) {
     const ev = encontrarEventoSr(eventoEditandoIdSr);
     if (ev) {
       const arrAtual = arrayDoEventoSr(ev);
-      ev.dataISO = dataISO; ev.dia = dia; ev.mes = mes;
+      ev.dataISO = dataISO; ev.dataFim = dataFim; ev.dia = dia; ev.mes = mes; guardarQuemSr(ev.id, quem);
       ev.nome = nome; ev.local = local; ev.fmt = fmt; ev.externa = externa; ev.txt = descricao;
       ev.responsaveis = responsaveis; ev.itens = itens;
       const arrDestino = semestre === '2s26' ? CAL_2S26 : CAL_1S27;
@@ -1482,9 +1502,10 @@ function adicionarEventoSr() {
     }
   } else {
     const id = 'ev' + Date.now() + Math.floor(Math.random() * 1000);
-    const novo = { id, dataISO, dia, mes, n: '•', tipo: 'normal', fmt, externa, blocos: '', comp: '', nome, local, txt: descricao, responsaveis, itens, special: '' };
+    const novo = { id, dataISO, dataFim, dia, mes, n: '•', tipo: 'normal', fmt, externa, blocos: '', comp: '', nome, local, txt: descricao, responsaveis, itens, special: '' };
     const arr = semestre === '2s26' ? CAL_2S26 : CAL_1S27;
     arr.push(novo);
+    guardarQuemSr(id, quem);
   }
 
   saveState();
@@ -1504,6 +1525,8 @@ function editarEventoSr(id) {
   document.getElementById('chevAddEventoSr').style.transform = 'rotate(180deg)';
   document.getElementById('eventoSemestreSr').value = CAL_2S26.includes(ev) ? '2s26' : '1s27';
   document.getElementById('eventoDataSr').value = ev.dataISO || '';
+  document.getElementById('eventoDataFimSr').value = ev.dataFim || '';
+  document.getElementById('eventoQuemSr').value = CAL_QUEM_SR[id] || '';
   document.getElementById('eventoNomeSr').value = ev.nome || '';
   document.getElementById('eventoLocalSr').value = ev.local || '';
   document.getElementById('eventoFmtSr').value = ev.fmt || 'T';
@@ -1540,6 +1563,7 @@ function removerEventoSr(id) {
   else { idx = CAL_1S27.findIndex(e => e.id === id); if (idx !== -1) CAL_1S27.splice(idx, 1); }
   delete PRESENCA[id];
   delete CAL_EXTRAS[id];
+  delete CAL_QUEM_SR[id];
   saveState();
   eventoMenuAbertoIdSr = null;
   renderCal(CAL_2S26, 'cal-2s26', '2s26');
@@ -1705,6 +1729,9 @@ function renderCal(events, containerId, pfx){
     const nomeHtml = ev.nome ? `<div style="font-size:12px;font-weight:800;color:var(--vinho);margin-bottom:3px;">${ev.externa ? `<span class="externa-badge-sr">🌍 Externa</span>` : ''}${ev.nome}</div>` : '';
     const localHtml = ev.local ? `<div style="font-size:10px;color:var(--muted);margin-bottom:2px;">📍 ${ev.local}</div>` : '';
     const respHtml = (ev.responsaveis && ev.responsaveis.length) ? `<div style="font-size:10px;color:var(--muted);margin-bottom:4px;">👤 ${ev.responsaveis.join(', ')}</div>` : '';
+    const escSr = x => String(x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+    const itensHtml = (ev.itens && ev.itens.length) ? `<div style="font-size:11px;margin-top:6px;"><b>Itens de progressão</b><ul style="margin:3px 0 0;padding-left:16px;">${ev.itens.map(x => `<li>${escSr(V2_CAL.rotuloItem(x, BLOCKS))}</li>`).join('')}</ul></div>` : '';
+    const quemHtml = (!MODO_VISUALIZACAO_SR && CAL_QUEM_SR[eid]) ? `<div style="font-size:11px;margin-top:4px;">🎯 <b>Quem precisa:</b> ${escSr(CAL_QUEM_SR[eid])}</div>` : '';
     const menuAberto = eventoMenuAbertoIdSr === eid;
     // Main card row (strip + body)
     const mainRow=document.createElement('div');
@@ -1716,7 +1743,7 @@ function renderCal(events, containerId, pfx){
     </div>
     <div class="cal-body" style="flex:1;position:relative;">
       ${MODO_VISUALIZACAO_SR ? '' : `<button class="evento-menu-btn-sr" style="position:absolute;top:0;right:0;" onclick="event.stopPropagation();toggleEventoMenuSr('${eid}')">⋮</button>`}
-      <div style="padding-right:20px;">${nomeHtml}${localHtml}${respHtml}${metaHtml}${specialHtml}<div class="cal-text">${ev.txt}</div></div>
+      <div style="padding-right:20px;">${nomeHtml}${localHtml}${respHtml}${metaHtml}${specialHtml}<div class="cal-text">${ev.txt}</div>${itensHtml}${quemHtml}</div>
       ${(!MODO_VISUALIZACAO_SR && menuAberto)?`<div class="evento-dropdown-sr" onclick="event.stopPropagation()">
         <button onclick="editarEventoSr('${eid}')">✏️ Editar</button>
         <button onclick="exportarPresencaSr('${eid}')">📄 Exportar presença</button>
@@ -3125,7 +3152,7 @@ const resumoPresenca = document.getElementById('presenca-summary'); if (resumoPr
 document.querySelectorAll('#cabecalhoAddEventoSr').forEach(el => { el.style.display = 'none'; const body = el.nextElementSibling; if (body) body.style.display = 'none'; });
 const saveBar = document.getElementById('saveBarSr');
 if (saveBar) saveBar.style.display = 'none';
-if (typeof window.calSecaoEventos !== 'function') window.calSecaoEventos = () => CAL_2S26.concat(CAL_1S27).filter(Boolean).map(e => ({ id: e.id, nome: e.nome, ini: e.dataISO, local: e.local, pres: 0 }));
+if (typeof window.calSecaoEventos !== 'function') window.calSecaoEventos = () => CAL_2S26.concat(CAL_1S27).filter(Boolean).map(e => ({ id: e.id, nome: e.nome, ini: e.dataISO, fim: e.dataFim || null, local: e.local, pres: 0 }));
 try { V2_CAL.montarPublico({ container: 'calGrupoBox', secao: 'senior' }); } catch (e) { console.error(e); }
 const abaAtiva = document.querySelector('.tab-btn.active');
 if (!abaAtiva || abaAtiva.style.display === 'none') showTab('cal', document.querySelector('.tab-btn[data-tab="cal"]'));
@@ -3252,6 +3279,37 @@ function irParaBlocoSr(bid){
   },80);
 }
 
+// ═══ Importar a programação da seção (botão "Importar calendário", em v2.js) ═══
+if (!MODO_VISUALIZACAO_SR) window.secaoImportador = {
+  blocos: () => BLOCKS,
+  existentes: () => [['2s26', CAL_2S26], ['1s27', CAL_1S27]].flatMap(([sem, arr]) => arr.filter(Boolean).map(ev => ({
+    id: ev.id, ini: chaveDataEventoSr(ev, sem), nome: ev.nome || ev.txt || 'Atividade',
+    modelo: !ev.nome && !ev.dataISO && !Object.keys(PRESENCA[ev.id] || {}).length // atividade do planejamento inicial, sem edição nem presença
+  }))),
+  aplicar: async (linhas) => {
+    const fora = linhas.filter(l => l.ini < '2026-07-01' || l.ini > '2027-06-30');
+    if (fora.length) throw new Error('O calendário da Sênior vai de julho de 2026 a junho de 2027. Fora desse período: ' + fora.map(l => l.nome).join(', '));
+    if (__store && __store.offline) throw new Error('Sem conexão. Tente de novo quando a internet voltar.');
+    if (!(await V2.protegerAntes('senior', montarDadosSr(), 'Antes de importar a programação', registroLogado))) return false;
+    linhas.forEach((l, i) => {
+      const per = l.periodo.toLowerCase(), pernoite = /pernoite|acamp/.test(per), fim = l.fim > l.ini ? l.fim : '';
+      const destino = l.ini < '2027-01-01' ? CAL_2S26 : CAL_1S27;
+      let ev = l.alvo ? encontrarEventoSr(l.alvo) : null;
+      if (!ev) { ev = { id: 'ev' + Date.now() + '_' + i, n: '•', externa: false, comp: '', local: '', responsaveis: [] }; destino.push(ev); }
+      const { dia, mes } = rotuloDataSr(l.ini, fim);
+      Object.assign(ev, { dataISO: l.ini, dataFim: fim, dia, mes, nome: l.nome, local: l.local || ev.local || '', fmt: pernoite ? 'PN' : 'T', tipo: pernoite ? 'pernoite' : 'normal',
+        blocos: '', special: '', itens: l.itens, txt: [l.desc, l.periodo && !/^normal$/.test(per) ? 'Período: ' + l.periodo : ''].filter(Boolean).join('\n') });
+      guardarQuemSr(ev.id, l.quem);
+    });
+    [CAL_2S26, CAL_1S27].forEach((arr, k) => { const sem = k ? '1s27' : '2s26', ks = new Map(); let ult = '0'; arr.forEach(ev => { ult = chaveDataEventoSr(ev, sem) || ult; ks.set(ev, ult); }); arr.sort((a, b) => ks.get(a) < ks.get(b) ? -1 : ks.get(a) > ks.get(b) ? 1 : 0); });
+    await saveState();
+    renderCal(CAL_2S26, 'cal-2s26', '2s26'); renderCal(CAL_1S27, 'cal-1s27', '1s27');
+    const st = document.getElementById('save-status');
+    if (st && /Não salvou/.test(st.textContent)) throw new Error('As atividades estão na tela, mas o banco não salvou. Toque em “Não salvou” para tentar de novo e não importe outra vez.');
+    V2.registrarHistorico('senior', registroLogado, '', 'Importou a programação da seção (' + linhas.length + ' atividades)', linhas.length);
+  }
+};
+
 // ═══ ALMOXARIFADO — módulo compartilhado (v2.js) ═══
 function abrirAlmoSr(){ V2_ALMOX.abrir(); }
 document.addEventListener('DOMContentLoaded',function(){ V2_FIN.montar({ secao:'senior', container:'fin' }); V2_DIST.montar({ secao:'senior', container:'dist', padX:12, jovens:()=>paxtuEstado().jovens }); V2_DOCS.montar({ secao:'senior', modo:'docs', container:'docs', padX:12 }); V2_DOCS.montar({ secao:'senior', modo:'cerimonias', container:'cer', padX:12 });
@@ -3261,7 +3319,7 @@ V2_CONV.init({ base: '/conversar/senior',
   aoMudar: () => { try { preservarScrollSr(() => { renderAll(); if (typeof renderJovens === 'function') renderJovens(); }); } catch (e) {} },
   concluir: (yid, k) => { const p = k.split('|'), i = JOVENS.indexOf(yid); if (i >= 0 && !getActionDone(p[1], p[2], p.slice(3).join('|'), i)) toggle(p[1], p[2], p.slice(3).join('|'), i); } });
 V2_COLAPSO.aplicar('senior', [{ titulo: 'colT_pat', chave: 'pat', corpos: ['patrulhasContainerSr', 'semPatrulhaContainerSr'] }, { titulo: 'colT_todos', chave: 'todos', corpos: ['jovens-cards'] }]);
-window.calSecaoEventos = () => CAL_2S26.concat(CAL_1S27).filter(Boolean).map(e => ({ id: e.id, nome: e.nome, ini: e.dataISO, local: e.local, pres: Object.values(PRESENCA[e.id] || {}).filter(v => v === 1).length }));
+window.calSecaoEventos = () => CAL_2S26.concat(CAL_1S27).filter(Boolean).map(e => ({ id: e.id, nome: e.nome, ini: e.dataISO, fim: e.dataFim || null, local: e.local, pres: Object.values(PRESENCA[e.id] || {}).filter(v => v === 1).length }));
 V2_PESSOAS.montar({ secao:'senior', container:'fichasBox_off', jovens:()=>paxtuEstado().jovens, aplicarNome:(id,n)=>{ const y=YOUTH_DATA.find(x=>x.id===id); if(y){ y.name=n; syncJovens(); saveState(); renderAllTabs(); } } }); V2_ALMOX.montar({ secao:'senior', nomeTropa:'Sênior', outraTropa:'Escoteira', subTitulo:'Materiais da Tropa Sênior. Você escolhe com quais seções cada item é compartilhado.', container:'alm', padX:12, somenteLeitura:function(){ return !!MODO_VISUALIZACAO_SR; } }); });
 </script>
 
