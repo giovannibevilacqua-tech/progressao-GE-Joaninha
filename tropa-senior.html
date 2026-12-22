@@ -318,7 +318,7 @@ body{padding-bottom:50px;}
 mark.hl{background:#FFF176;color:inherit;border-radius:2px;padding:0 1px;}
 
 </style>
-<script src="Apoio/v2.js?v=20261222a"></script>
+<script src="Apoio/v2.js?v=20261222b"></script>
 </head>
 <body>
 
@@ -3286,7 +3286,9 @@ if (!MODO_VISUALIZACAO_SR) window.secaoImportador = {
     id: ev.id, ini: chaveDataEventoSr(ev, sem), nome: ev.nome || ev.txt || 'Atividade',
     modelo: !ev.nome && !ev.dataISO && !Object.keys(PRESENCA[ev.id] || {}).length // atividade do planejamento inicial, sem edição nem presença
   }))),
-  aplicar: async (linhas) => {
+  semestreDe: (iso) => iso < '2026-07-01' || iso > '2027-06-30' ? null : iso < '2027-01-01' ? '2s26' : '1s27',
+  ciclo: () => SEMESTRES_SR.filter(s => s.key === '2s26' || s.key === '1s27').map(s => ({ key: s.key, titulo: s.titulo, blocos: (CICLO_BLOCOS_SR[s.key] || []).filter(Boolean) })),
+  aplicar: async (linhas, ciclo) => {
     const fora = linhas.filter(l => l.ini < '2026-07-01' || l.ini > '2027-06-30');
     if (fora.length) throw new Error('O calendário da Sênior vai de julho de 2026 a junho de 2027. Fora desse período: ' + fora.map(l => l.nome).join(', '));
     if (__store && __store.offline) throw new Error('Sem conexão. Tente de novo quando a internet voltar.');
@@ -3302,8 +3304,16 @@ if (!MODO_VISUALIZACAO_SR) window.secaoImportador = {
       guardarQuemSr(ev.id, l.quem);
     });
     [CAL_2S26, CAL_1S27].forEach((arr, k) => { const sem = k ? '1s27' : '2s26', ks = new Map(); let ult = '0'; arr.forEach(ev => { ult = chaveDataEventoSr(ev, sem) || ult; ks.set(ev, ult); }); arr.sort((a, b) => ks.get(a) < ks.get(b) ? -1 : ks.get(a) > ks.get(b) ? 1 : 0); });
+    (ciclo || []).forEach(c => {
+      const atuais = blocosCicloSemY(c.key).filter(b => b && !c.tirar.includes(b));
+      CICLO_BLOCOS_SR[c.key] = atuais.concat(c.por.filter(b => !atuais.includes(b)));
+      c.metas.forEach(m => { // reimportar atualiza a data da meta em vez de criar outra
+        const lista = metaSemY(c.key), igual = lista.find(x => x && String(x.texto).startsWith(m.inicio));
+        if (igual) igual.texto = m.texto; else lista.push({ icone: '🎯', texto: m.texto });
+      });
+    });
     await saveState();
-    renderCal(CAL_2S26, 'cal-2s26', '2s26'); renderCal(CAL_1S27, 'cal-1s27', '1s27');
+    renderCal(CAL_2S26, 'cal-2s26', '2s26'); renderCal(CAL_1S27, 'cal-1s27', '1s27'); renderSemestres();
     const st = document.getElementById('save-status');
     if (st && /Não salvou/.test(st.textContent)) throw new Error('As atividades estão na tela, mas o banco não salvou. Toque em “Não salvou” para tentar de novo e não importe outra vez.');
     V2.registrarHistorico('senior', registroLogado, '', 'Importou a programação da seção (' + linhas.length + ' atividades)', linhas.length);

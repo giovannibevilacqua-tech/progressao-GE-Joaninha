@@ -174,7 +174,7 @@ window.V2_CONFIG = {
   LIMITE_ANEXO_MB: 3,
 
   // Mude este texto quando publicar uma versão nova: força o navegador a baixar de novo a página da Sênior.
-  VERSAO: "2026-12-22a"
+  VERSAO: "2026-12-22b"
 };
 
 /* ============================================================
@@ -4424,10 +4424,43 @@ window.ehDiretoriaSessao = function () { try { var o = JSON.parse(localStorage.g
     });
     return res;
   }
+  // Ciclo: blocos trabalhados na programação e os que a descrição diz que serão fechados ("Fecha o bloco X")
+  function sugerirCiclo(lista, api) {
+    if (!api.ciclo) return [];
+    var blocos = api.blocos();
+    return api.ciclo().map(function (sem) {
+      var info = {}, ordem = [];
+      function reg(id) { if (!info[id]) { info[id] = { id: id, n: 0, fecha: '', tinha: false }; ordem.push(id); } return info[id]; }
+      sem.blocos.forEach(function (id) { reg(id).tinha = true; });
+      lista.filter(function (e) { return e.ini && api.semestreDe(e.ini) === sem.key; }).forEach(function (e) {
+        var vistos = {}; e.itens.forEach(function (x) { var id = x.split('|')[0]; if (!vistos[id]) { vistos[id] = 1; reg(id).n++; } });
+        var rx = /fechar?\s+o\s+bloco\s+([^.;\n]+)/gi, m; while ((m = rx.exec(e.desc))) { var b = acharBloco(m[1], blocos); if (b) reg(b.id).fecha = e.fim || e.ini; }
+      });
+      return { key: sem.key, titulo: sem.titulo, blocos: ordem.map(function (id) { var x = info[id]; x.nome = (blocos.filter(function (b) { return b.id === id; })[0] || {}).name || id; return x; }), usa: ordem.some(function (id) { return info[id].n || info[id].fecha; }) };
+    }).filter(function (s) { return s.usa; });
+  }
+  function telaCiclo(sems) {
+    return sems.map(function (s) {
+      var fecham = s.blocos.filter(function (b) { return b.fecha; });
+      return '<div class="v2c-imp" style="border-width:2px"><div style="font-size:14px;font-weight:800">🔄 Ciclo · ' + esc(s.titulo) + '</div>'
+        + '<div style="margin:4px 0 6px">Blocos em foco. Os marcados contam na previsão de blocos concluídos de cada jovem, então marque só os que a tropa pretende fechar.</div>'
+        + s.blocos.map(function (b) { return '<label class="v2c-ck"><input type="checkbox" data-ciclo="' + esc(s.key) + '" data-bloco="' + esc(b.id) + '"' + (b.tinha || b.fecha ? ' checked' : '') + '> <span>' + esc(b.nome) + ' <small style="opacity:.7">' + [b.n ? b.n + (b.n === 1 ? ' atividade' : ' atividades') : 'nenhuma atividade na planilha', b.fecha ? 'fecha em ' + dBR(b.fecha).slice(0, 5) : '', b.tinha ? 'já está no Ciclo' : ''].filter(Boolean).join(' · ') + '</small></span></label>'; }).join('')
+        + (fecham.length ? '<div style="margin-top:8px;font-weight:800">Metas do semestre</div>' + fecham.map(function (b) { return '<label class="v2c-ck"><input type="checkbox" data-meta="' + esc(s.key) + '" data-bloco="' + esc(b.id) + '" checked> <span>Fechar o bloco ' + esc(b.nome) + ' até ' + dBR(b.fecha).slice(0, 5) + '</span></label>'; }).join('') : '') + '</div>';
+    }).join('');
+  }
+  // só o que mudou na tela: blocos a pôr, blocos a tirar e metas
+  function lerCiclo(sems) {
+    return sems.map(function (s) {
+      function marcado(tipo, id) { var el = document.querySelector('#v2cImpLista [data-' + tipo + '="' + s.key + '"][data-bloco="' + id + '"]'); return !!(el && el.checked); }
+      return { key: s.key, por: s.blocos.filter(function (b) { return !b.tinha && marcado('ciclo', b.id); }).map(function (b) { return b.id; }), tirar: s.blocos.filter(function (b) { return b.tinha && !marcado('ciclo', b.id); }).map(function (b) { return b.id; }),
+        metas: s.blocos.filter(function (b) { return b.fecha && marcado('meta', b.id); }).map(function (b) { return { inicio: 'Fechar o bloco ' + b.nome + ' até ', texto: 'Fechar o bloco ' + b.nome + ' até ' + dBR(b.fecha).slice(0, 5) }; }) };
+    });
+  }
   function telaProgramacao(lista, api) {
     var blocos = api.blocos(), comItem = lista.filter(function (e) { return e.itens.length; }).length, av = lista.filter(function (e) { return e.avisos.length; }).length;
     $('v2cImpMsg').innerHTML = '<b>' + lista.length + ' atividades da seção</b>, ' + comItem + ' com itens de progressão' + (av ? ' · ⚠️ ' + av + ' para conferir' : '') + '. Ao marcar presença, os itens contam para todos os presentes. Confira antes de adicionar.';
-    $('v2cImpLista').innerHTML = lista.map(function (e, i) {
+    cicloSec = sugerirCiclo(lista, api);
+    $('v2cImpLista').innerHTML = telaCiclo(cicloSec) + lista.map(function (e, i) {
       return '<div class="v2c-imp"><label class="v2c-ck"><input type="checkbox" data-i="' + i + '" data-c="ok"' + (e.ok ? ' checked' : '') + '> <input type="text" aria-label="Nome" data-i="' + i + '" data-c="nome" value="' + esc(e.nome) + '"></label>'
         + '<div class="l"><input type="date" aria-label="Início" data-i="' + i + '" data-c="ini" value="' + e.ini + '"> até <input type="date" aria-label="Fim" data-i="' + i + '" data-c="fim" value="' + e.fim + '"></div>'
         + (e.itens.length ? '<ul style="margin:6px 0 0;padding-left:18px">' + e.itens.map(function (x) { return '<li>' + esc(rotuloItem(x, blocos)) + '</li>'; }).join('') + '</ul>' : '<div style="margin-top:6px;opacity:.7">Sem item de progressão</div>')
@@ -4437,7 +4470,7 @@ window.ehDiretoriaSessao = function () { try { var o = JSON.parse(localStorage.g
     }).join('');
     $('v2cImpGo').style.display = '';
   }
-  var pend = [], pendSec = null;
+  var pend = [], pendSec = null, cicloSec = [];
   function importar() {
     var api = cfg.secao && root.secaoImportador; pendSec = null;
     var anoAtual = new Date().getFullYear();
@@ -4475,7 +4508,7 @@ window.ehDiretoriaSessao = function () { try { var o = JSON.parse(localStorage.g
         var alvos = vai.map(function (e) { return e.alvo; }).filter(Boolean);
         if (alvos.some(function (a, k) { return alvos.indexOf(a) !== k; })) { $('v2cImpMsg').textContent = 'Duas linhas estão substituindo a mesma atividade. Deixe uma delas como nova.'; return; }
         bt.disabled = true; $('v2cImpMsg').textContent = 'Salvando…';
-        try { var fim = await api.aplicar(vai); if (fim === false) { bt.disabled = false; $('v2cImpMsg').textContent = 'Importação cancelada. Nada mudou.'; return; } pendSec = null; fechar(); mes = new Date(+vai[0].ini.slice(0, 4), +vai[0].ini.slice(5, 7) - 1, 1); desenhar(); }
+        try { var fim = await api.aplicar(vai, lerCiclo(cicloSec)); if (fim === false) { bt.disabled = false; $('v2cImpMsg').textContent = 'Importação cancelada. Nada mudou.'; return; } pendSec = null; fechar(); mes = new Date(+vai[0].ini.slice(0, 4), +vai[0].ini.slice(5, 7) - 1, 1); desenhar(); }
         catch (er) { bt.disabled = false; $('v2cImpMsg').textContent = er.message || 'Não consegui salvar.'; }
         return;
       }
